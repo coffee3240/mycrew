@@ -1,0 +1,8 @@
+{
+  "name": "mycrew",
+  "version": "0.1.0",
+  "description": "AI team harness: a Claude Code worker takes an issue from plan to PR, a separate reviewer session reviews it, humans step in only at stop conditions and merge. Runs locally on Orca.",
+  "author": { "name": "coffee3240" },
+  "repository": "https://github.com/coffee3240/mycrew",
+  "keywords": ["agents", "harness", "orca", "code-review", "automation"]
+}

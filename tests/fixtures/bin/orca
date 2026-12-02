@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Fake Orca CLI for tests: implements the subset orca.sh uses. Logs calls to $FAKE_ORCA_LOG.
+set -euo pipefail
+echo "orca $*" >> "${FAKE_ORCA_LOG:-/dev/null}"
+case "$1 ${2:-}" in
+  "status --json") echo '{"ok":true}' ;;
+  "open --json") echo '{"ok":true}' ;;
+  "worktree create")
+    shift 2; name=""; branch=""; repo=""
+    while [ $# -gt 0 ]; do case "$1" in
+      --name) name=$2; shift 2 ;; --branch) branch=$2; shift 2 ;; --repo) repo=${2#path:}; shift 2 ;;
+      --issue|--setup) shift 2 ;; *) shift ;; esac; done
+    wt="$(dirname "$repo")/orca-$name"
+    git -C "$repo" worktree add -q -b "$branch" "$wt" >/dev/null
+    printf '{"worktree":{"name":"%s","path":"%s"}}\n' "$name" "$wt" ;;
+  "terminal create")
+    shift 2; cmd=""; while [ $# -gt 0 ]; do case "$1" in --command) cmd=$2; shift 2 ;; *) shift ;; esac; done
+    bash -c "$cmd" > "${FAKE_ORCA_LOG:-/dev/null}.terminal" 2>&1
+    echo '{"terminal":"t1"}' ;;
+  *) echo "fake orca: unsupported $*" >&2; exit 2 ;;
+esac

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mycrew 보고판</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e3de;
+    --merge: #1f7a4d; --review: #2a5bd7; --answer: #b26a00; --hold: #b3261e; --run: #6b6b66;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9b9a94; --line: #33332f;
+      --merge: #5cc28f; --review: #7ea2ff; --answer: #f0b35a; --hold: #ff8a80; --run: #9b9a94; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif; }
+  header { padding: 20px 24px 8px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  .meta { color: var(--muted); font-size: 13px; }
+  main { padding: 8px 24px 40px; display: grid; gap: 20px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .col h3 { font-size: 13px; margin: 0 0 8px; display: flex; gap: 6px; align-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 8px; cursor: pointer; }
+  .card:hover { border-color: var(--muted); }
+  .card .id { font-weight: 600; }
+  .card .why { color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .stale { color: var(--hold); font-weight: 600; }
+  .kpis { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 4px; }
+  .kpi b { display: block; font-size: 22px; }
+  .kpi span { color: var(--muted); font-size: 12px; }
+  .files a { margin-right: 10px; color: var(--review); cursor: pointer; }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 12px; max-height: 70vh; overflow: auto; font-size: 12.5px; }
+  .checks { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+  .wrap { overflow-x: auto; }
+  @media (max-width: 600px) { header, main { padding-left: 16px; padding-right: 16px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>mycrew 보고판</h1>
+  <span class="meta" id="meta">불러오는 중…</span>
+</header>
+<main>
+  <section>
+    <h2>결정이 필요한 것</h2>
+    <div class="board" id="board"></div>
+  </section>
+  <section>
+    <h2>진행 현황</h2>
+    <div class="kpis" id="kpis"></div>
+    <div class="wrap"><table id="progress"></table></div>
+  </section>
+  <section id="detail" hidden>
+    <h2 id="detail-title"></h2>
+    <div class="files" id="detail-files"></div>
+    <pre id="detail-body"></pre>
+  </section>
+</main>
+<script>
+const COLS = [
+  ["merge_now", "지금 머지", "--merge"],
+  ["review_request", "리뷰 요청", "--review"],
+  ["answer_needed", "답변 필요", "--answer"],
+  ["on_hold", "보류", "--hold"],
+];
+const REASON = {
+  merge_approval: "머지 승인 대기", ambiguous_requirements: "요구사항이 모호함",
+  repeated_failure: "같은 실패 반복", budget_exceeded: "예산 초과", protected_path: "보호 경로 변경",
+};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = iso => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? `${m}분 전` : `${Math.round(m/60)}시간 전`; };
+let current = null, data = null;
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/status", {cache: "no-store"});
+    data = await r.json();
+    render();
+  } catch (e) { document.getElementById("meta").textContent = "서버에 연결할 수 없습니다"; }
+}
+
+function render() {
+  const {meta, issues} = data;
+  document.getElementById("meta").textContent =
+    `${meta.repo} · ${meta.plan === "api" ? "API 키" : "구독"} · ${new Date().toLocaleTimeString()} 갱신 · 보기 전용`;
+  const board = document.getElementById("board");
+  board.innerHTML = COLS.map(([key, label, color]) => {
+    const items = issues.filter(i => i.bucket === key);
+    const cards = items.map(i => `
+      <div class="card" data-issue="${esc(i.issue)}">
+        <div class="id">${esc(i.issue)} ${esc(i.title)}</div>
+        <div class="why">${esc(REASON[i.needs_human] || i.state)} · ${esc(i.summary)}</div>
+        ${i.pr ? `<div class="why"><a href="${esc(i.pr)}" target="_blank" rel="noopener">PR 열기</a></div>` : ""}
+        ${key === "review_request" && i.human_checks?.length ? `<ul class="checks">${i.human_checks.map(c => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
+      </div>`).join("") || `<div class="empty">없음</div>`;
+    return `<div class="col"><h3><span class="dot" style="background:var(${color})"></span>${label} (${items.length})</h3>${cards}</div>`;
+  }).join("");
+
+  const n = issues.length || 1;
+  const sum = (f) => issues.reduce((a, i) => a + (f(i) || 0), 0);
+  const turns = sum(i => i.metrics?.turns);
+  const cost = sum(i => (i.metrics?.cost_usd || i.metrics?.cost_equiv_usd));
+  const human = sum(i => i.metrics?.human_interventions);
+  document.getElementById("kpis").innerHTML = [
+    [issues.length, "이슈"], [(human / n).toFixed(1), "실행당 사람 개입"],
+    [turns ? "$" + (cost / turns).toFixed(3) : "-", "턴당 비용" + (meta.plan === "api" ? "" : " (환산)")],
+    [sum(i => i.attempts?.review) , "리뷰 왕복 합계"],
+  ].map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${l}</span></div>`).join("");
+
+  const rows = issues.slice().sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map(i => {
+    const stale = i.state === "running" && (Date.now() - Date.parse(i.updated_at)) / 60000 > meta.stale_minutes;
+    const m = i.metrics || {};
+    return `<tr class="card-row" data-issue="${esc(i.issue)}" style="cursor:pointer">
+      <td>${esc(i.issue)}</td><td>${esc(i.stage)}</td>
+      <td>${esc(i.state)}${stale ? ' <span class="stale">멈춤 의심</span>' : ""}</td>
+      <td class="num">${i.attempts?.verify || 0}/${i.attempts?.review || 0}/${i.attempts?.ci || 0}</td>
+      <td class="num">${m.turns || 0}</td><td class="num">$${(m.cost_usd || m.cost_equiv_usd || 0).toFixed(2)}</td>
+      <td>${ago(i.updated_at)}</td><td>${esc(i.summary)}</td></tr>`;
+  }).join("");
+  document.getElementById("progress").innerHTML =
+    `<tr><th>이슈</th><th>단계</th><th>상태</th><th>시도 (검증/리뷰/CI)</th><th>턴</th><th>비용</th><th>갱신</th><th>요약</th></tr>` +
+    (rows || `<tr><td colspan="8" class="empty">아직 실행한 이슈가 없습니다. <code>.harness/bin/new-worker.sh &lt;issue&gt;</code></td></tr>`);
+
+  document.querySelectorAll("[data-issue]").forEach(el => el.onclick = (e) => {
+    if (e.target.tagName === "A") return;
+    showIssue(el.dataset.issue);
+  });
+  if (current) showIssue(current, true);
+}
+
+async function showIssue(id, keepFile) {
+  const i = data.issues.find(x => x.issue === id);
+  if (!i) return;
+  current = id;
+  const sec = document.getElementById("detail");
+  sec.hidden = false;
+  document.getElementById("detail-title").textContent = `${i.issue} 보고서`;
+  const pref = ["plan.md", "questions.md", "retro.md"];
+  const files = i.files.slice().sort((a, b) => (pref.indexOf(b) - pref.indexOf(a)) || a.localeCompare(b));
+  document.getElementById("detail-files").innerHTML =
+    files.map(f => `<a data-file="${esc(f)}">${esc(f)}</a>`).join("") || `<span class="empty">아직 보고서가 없습니다</span>`;
+  document.querySelectorAll("[data-file]").forEach(a => a.onclick = () => openFile(id, a.dataset.file));
+  if (!keepFile && files.length) openFile(id, files[0]);
+}
+
+async function openFile(id, f) {
+  const r = await fetch(`/api/runs/${encodeURIComponent(id)}/${encodeURIComponent(f)}`, {cache: "no-store"});
+  document.getElementById("detail-body").textContent = r.ok ? await r.text() : "읽을 수 없습니다";
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
