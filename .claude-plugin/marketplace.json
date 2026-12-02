@@ -1,0 +1,11 @@
+{
+  "name": "mycrew",
+  "owner": { "name": "coffee3240" },
+  "plugins": [
+    {
+      "name": "mycrew",
+      "source": "./",
+      "description": "AI team harness (worker + reviewer, issue to PR) for any repository. Requires Orca."
+    }
+  ]
+}
