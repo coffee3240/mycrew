@@ -399,6 +399,10 @@ def shlex_quote(s):
 class Blocked(Exception):
     def __init__(self, needs, summary):
         super().__init__(summary)
+        if needs not in NEEDS_HUMAN or needs is None:
+            # Agents sometimes invent reasons; keep the contract's enum and the wording in the summary.
+            summary = f"{needs}: {summary}" if needs else summary
+            needs = "repeated_failure"
         self.needs = needs
         self.summary = summary
 
@@ -514,6 +518,8 @@ class Worker:
             f"You are the {'Reviewer' if stage == 'review' else 'Worker'} of the mycrew AI team harness.",
             f"Issue: {self.key}. Current stage: {stage}.",
             f"Your working tree is {self.wt} (branch {self.st['branch']}). Stay inside it.",
+            "Your shell already starts in the working tree. Run commands in their plain form: no `cd ... &&`,",
+            "no `git -C`, no pipes or redirects. Other forms are not on the permission allowlist and get denied.",
             f"Run directory (inputs and outputs for this issue): {self.rd}",
             "",
             "Read these first, and nothing else from the harness:",
@@ -739,6 +745,7 @@ class Worker:
                 "",
                 f"Perspective: {p}. Review ONLY from this perspective.",
                 f"Inputs: {self.rd}/plan.md and the diff in {diff_path}. You may read files in the working tree.",
+                f"You cannot run commands. The latest test results are in {self.rd}/verify-{self.st['attempts'].get('verify', 0)}.log.",
                 "Do not edit any file except your output.",
                 f"Output: write {out}. Its FIRST line must be exactly `MUST_FIX: <n>`",
                 "followed by sections `## Must fix`, `## Suggestions`, `## Ignorable`.",

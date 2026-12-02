@@ -19,7 +19,8 @@ Shared rules for every stage:
 
 - The harness tells you the issue, the stage, the working tree and the run directory in the prompt.
   Rule files are copied into the run directory's `context/`; read them from there.
-- Work only inside your working tree and the run directory.
+- Work only inside your working tree and the run directory. Your shell starts in the working tree:
+  run commands in their plain form (no `cd ... &&`, no `git -C`, no pipes), or they are denied.
 - Commands, protected paths and limits are in `.harness/config.yml` (copied as `context/config.json`).
 - Never touch a protected path, never merge, never force-push, never deploy to production.
 - Finish every stage by writing `stage-result.json` in the run directory as the prompt describes.
